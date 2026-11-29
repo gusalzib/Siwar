@@ -1,10 +1,85 @@
 /**
  * server/utils/rateLimiter.ts
- * In-memory sliding-window rate limiter for blocking brute-force enumeration attacks.
+ * In-memory sliding-window rate limiter for blocking brute-force enumeration attacks
+ * and API route flooding in persistent Node.js environments (Railway).
  */
 
 interface RateLimitRecord {
   timestamps: number[]
+}
+
+const rateLimitStore = new Map<string, number[]>()
+
+/**
+ * Sliding-window rate limiter checking a composite key (${bucket}:${clientIp}).
+ */
+export function checkRateLimit(
+  key: string,
+  limit: number,
+  windowMs: number
+): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
+  const now = Date.now()
+  const windowStart = now - windowMs
+
+  const timestamps = rateLimitStore.get(key) || []
+  // Filter out timestamps outside the current sliding window
+  const validTimestamps = timestamps.filter((ts) => ts > windowStart)
+
+  if (validTimestamps.length >= limit) {
+    const oldest = validTimestamps[0] || now
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
+    rateLimitStore.set(key, validTimestamps)
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSeconds,
+    }
+  }
+
+  // Record valid attempt within window
+  validTimestamps.push(now)
+  rateLimitStore.set(key, validTimestamps)
+
+  const remaining = Math.max(0, limit - validTimestamps.length)
+  const oldest = validTimestamps[0] ?? now
+  const retryAfterSeconds = Math.max(0, Math.ceil((oldest + windowMs - now) / 1000))
+
+  return {
+    allowed: true,
+    remaining,
+    retryAfterSeconds,
+  }
+}
+
+/**
+ * Resets the in-memory rate limit store (useful for testing and manual eviction)
+ */
+export function resetRateLimits(key?: string): void {
+  if (key) {
+    rateLimitStore.delete(key)
+  } else {
+    rateLimitStore.clear()
+  }
+}
+
+// Background cleanup of stale IP/bucket entries to prevent memory leaks during long-running Railway deployments
+if (typeof setInterval !== 'undefined') {
+  const pruningTimer = setInterval(() => {
+    const now = Date.now()
+    for (const [key, timestamps] of rateLimitStore.entries()) {
+      // Evict entries older than 10 minutes
+      const active = timestamps.filter((ts) => ts > now - 600_000)
+      if (active.length === 0) {
+        rateLimitStore.delete(key)
+      } else {
+        rateLimitStore.set(key, active)
+      }
+    }
+  }, 60_000)
+
+  if (pruningTimer.unref) {
+    pruningTimer.unref()
+  }
 }
 
 export class InMemoryRateLimiter {

@@ -188,6 +188,12 @@
       "invalidOrExpiredToken": "This password reset link is invalid or has expired.",
       "requestNewLink": "Request a new reset link"
     },
+    "gdpr": {
+      "anonymizeSuccess": "Customer PII anonymized while preserving 7-year statutory accounting records.",
+      "confirmRequired": "Confirmation of erasure is required",
+      "identifierRequired": "At least one identifier (email or orderReference) is required",
+      "statutoryProtected": "Bokföringslagen compliance: Statutory order records cannot be deleted within the 7-year retention period."
+    },
     "pagination": {
       "previous": "Previous",
       "next": "Next",

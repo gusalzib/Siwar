@@ -142,6 +142,10 @@ export interface IOrder extends Document {
   createdAt: Date
   updatedAt: Date
   cancelledAt?: Date
+  // Bokföringslagen 7-Year Statutory Accounting Retention & GDPR Metadata
+  isStatutoryRecord?: boolean
+  retentionLockedUntil?: Date
+  anonymizedAt?: Date | null
 }
 
 const OrderItemSchema = new Schema<IOrderItem>(
@@ -290,10 +294,105 @@ const OrderSchema = new Schema<IOrder>(
     packedAt: { type: Date },
     dispatchedAt: { type: Date },
     cancelledAt: { type: Date },
+    // Bokföringslagen 7-Year Statutory Accounting Retention & GDPR Metadata
+    isStatutoryRecord: {
+      type: Boolean,
+      default: true,
+      immutable: true,
+    },
+    retentionLockedUntil: {
+      type: Date,
+      default: () => new Date(Date.now() + 7 * 365.25 * 24 * 60 * 60 * 1000),
+      immutable: true,
+    },
+    anonymizedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
   }
 )
+
+const BOKFORINGSLAGEN_ERROR =
+  'Bokföringslagen compliance: Statutory order records cannot be deleted within the 7-year retention period.'
+
+function isRetentionLocked(record: {
+  isStatutoryRecord?: boolean
+  retentionLockedUntil?: Date | null
+}): boolean {
+  if (
+    record.isStatutoryRecord === false &&
+    (!record.retentionLockedUntil || new Date(record.retentionLockedUntil) <= new Date())
+  ) {
+    return false
+  }
+  return true
+}
+
+// 1. Document middleware for deleteOne (e.g., orderDoc.deleteOne())
+OrderSchema.pre('deleteOne', { document: true, query: false }, function () {
+  if (isRetentionLocked(this)) {
+    throw new Error(BOKFORINGSLAGEN_ERROR)
+  }
+})
+
+// 2. Query middleware for deleteOne (e.g., Order.deleteOne({ ... }))
+OrderSchema.pre('deleteOne', { document: false, query: true }, async function () {
+  const filter = this.getFilter() || {}
+  const doc = await this.model
+    .findOne({
+      ...filter,
+      $or: [
+        { isStatutoryRecord: { $ne: false } },
+        { retentionLockedUntil: { $gt: new Date() } },
+      ],
+    })
+    .select('_id isStatutoryRecord retentionLockedUntil')
+    .lean()
+
+  if (doc && isRetentionLocked(doc)) {
+    throw new Error(BOKFORINGSLAGEN_ERROR)
+  }
+})
+
+// 3. Query middleware for findOneAndDelete (e.g., Order.findOneAndDelete({ ... }))
+OrderSchema.pre('findOneAndDelete', async function () {
+  const filter = this.getFilter() || {}
+  const doc = await this.model
+    .findOne({
+      ...filter,
+      $or: [
+        { isStatutoryRecord: { $ne: false } },
+        { retentionLockedUntil: { $gt: new Date() } },
+      ],
+    })
+    .select('_id isStatutoryRecord retentionLockedUntil')
+    .lean()
+
+  if (doc && isRetentionLocked(doc)) {
+    throw new Error(BOKFORINGSLAGEN_ERROR)
+  }
+})
+
+// 4. Query middleware for deleteMany (e.g., Order.deleteMany({ ... }))
+OrderSchema.pre('deleteMany', async function () {
+  const filter = this.getFilter() || {}
+  const doc = await this.model
+    .findOne({
+      ...filter,
+      $or: [
+        { isStatutoryRecord: { $ne: false } },
+        { retentionLockedUntil: { $gt: new Date() } },
+      ],
+    })
+    .select('_id isStatutoryRecord retentionLockedUntil')
+    .lean()
+
+  if (doc && isRetentionLocked(doc)) {
+    throw new Error(BOKFORINGSLAGEN_ERROR)
+  }
+})
 
 export const Order = (mongoose.models.Order as Model<IOrder>) || mongoose.model<IOrder>('Order', OrderSchema)

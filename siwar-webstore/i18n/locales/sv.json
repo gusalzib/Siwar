@@ -189,6 +189,12 @@
       "invalidOrExpiredToken": "Länken för lösenordsåterställning är ogiltig eller har löpt ut.",
       "requestNewLink": "Begär en ny återställningslänk"
     },
+    "gdpr": {
+      "anonymizeSuccess": "Kundens personuppgifter (PII) har anonymiserats samtidigt som 7 års bokföringsposter bevaras enligt Bokföringslagen.",
+      "confirmRequired": "Bekräftelse av radering krävs",
+      "identifierRequired": "Minst en identifierare (e-post eller orderreferens) krävs",
+      "statutoryProtected": "Bokföringslagen efterlevnad: Lagstadgade orderposter kan inte raderas inom den 7-åriga lagringsperioden."
+    },
     "pagination": {
       "previous": "Föregående",
       "next": "Nästa",
